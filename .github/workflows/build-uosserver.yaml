@@ -18,6 +18,10 @@ env:
   REPO_OWNER: ${{ github.repository_owner }}
   IMAGE_NAME: uosserver
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   build-multiarch:
     runs-on: ubuntu-26.04
