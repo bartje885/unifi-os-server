@@ -3,6 +3,7 @@ name: Build and push unifi-os-server image
 on:
   release:
     types: [published]
+
   push:
     branches:
       - main
@@ -14,6 +15,8 @@ on:
       - 'ha-app/**'
       - 'repository.yaml'
 
+  workflow_dispatch:
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -22,41 +25,68 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: unifi-image-publish
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Read the actual UniFi OS Server version
+      # directly from the Dockerfile.
+      - name: Get UniFi OS Server version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          UOS_VERSION=$(sed -n \
+            's/^ENV APP_VERSION="\([^"]*\)".*/\1/p' \
+            Dockerfile)
+
+          if [[ ! "$UOS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Invalid APP_VERSION: $UOS_VERSION"
+            exit 1
+          fi
+
+          echo "Detected UniFi OS Server version: $UOS_VERSION"
+
+          echo "version=$UOS_VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      
-      - name: Log in to the Container registry
+
+      - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Extract metadata (tags, labels)
+
+      - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
           tags: |
-            type=semver,pattern={{version}},prefix=v
-            type=semver,pattern={{major}}.{{minor}},prefix=v
-            type=semver,pattern={{major}},prefix=v
-            type=ref,event=branch
+            type=raw,value=${{ steps.version.outputs.version }}
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch
+            type=semver,pattern={{version}},prefix=v
+
           flavor: |
-            latest=auto
-      
+            latest=false
+
       - name: Build and push image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -68,3 +98,18 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Show published version
+        shell: bash
+        env:
+          UOS_VERSION: ${{ steps.version.outputs.version }}
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "========================================"
+          echo "UniFi OS Server image published"
+          echo "========================================"
+          echo "Version: $UOS_VERSION"
+          echo "Image: $REGISTRY/$IMAGE_NAME"
+          echo "Version tag: $REGISTRY/$IMAGE_NAME:$UOS_VERSION"
+          echo "Digest: $IMAGE_DIGEST"
+          echo "========================================"
