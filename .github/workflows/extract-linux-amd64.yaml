@@ -23,6 +23,10 @@ env:
   REGISTRY: ghcr.io
   REPO_OWNER: ${{ github.repository_owner }}
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   extract-image:
     runs-on: ubuntu-26.04
