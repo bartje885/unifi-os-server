@@ -1,4 +1,4 @@
-FROM ghcr.io/lemker/uosserver:9aafbc2b0962-multiarch
+FROM ghcr.io/bartje885/uosserver:9aafbc2b0962-multiarch
 
 LABEL org.opencontainers.image.source="https://github.com/lemker/unifi-os-server"
 
